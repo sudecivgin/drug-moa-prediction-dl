@@ -57,6 +57,36 @@ def cmd_evaluate(args) -> None:
         Path(args.out).write_text(f"normalization: {args.normalization}\n\n{text}\n")
 
 
+def _classic_one(args):
+    paths, = args
+    from .classic import field_features
+    from .images import load_field, normalize
+
+    return field_features(normalize(load_field(paths)))
+
+
+def cmd_features(args) -> None:
+    """Extract one feature row per index row and save them as .npy (+ column names)."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    from .metadata import image_paths
+
+    index = pd.read_csv(args.index)
+    jobs = [(image_paths(r, args.root),) for _, r in index.iterrows()]
+    missing = [p for (ps,) in jobs for p in ps if not p.exists()]
+    if missing:
+        sys.exit(f"{len(missing)} image files missing, e.g. {missing[0]}")
+    if args.method != "classic":
+        sys.exit("only --method classic is implemented so far")
+    with ProcessPoolExecutor(args.workers) as pool:
+        rows = list(pool.map(_classic_one, jobs, chunksize=8))
+    names = list(rows[0])
+    X = np.array([[r[n] for n in names] for r in rows], dtype=np.float32)
+    np.save(args.out, X)
+    Path(args.out).with_suffix(".columns.txt").write_text("\n".join(names) + "\n")
+    print(f"{X.shape[0]} fields x {X.shape[1]} features -> {args.out}")
+
+
 def _has_tabulate() -> bool:
     try:
         import tabulate  # noqa: F401
@@ -78,6 +108,14 @@ def main(argv: list[str] | None = None) -> None:
     i.add_argument("--moa", required=True, help="BBBC021_v1_moa.csv")
     i.add_argument("--out", default="data/index.csv")
     i.set_defaults(func=cmd_index)
+
+    f = sub.add_parser("features", help="extract per-field features for an index")
+    f.add_argument("--index", required=True)
+    f.add_argument("--root", required=True, help="folder that holds the WeekN/ image folders")
+    f.add_argument("--method", default="classic", choices=["classic"])
+    f.add_argument("--out", required=True, help="output .npy")
+    f.add_argument("--workers", type=int, default=4)
+    f.set_defaults(func=cmd_features)
 
     e = sub.add_parser("evaluate", help="NN MoA accuracy (leaky / NSC / NSCB) for a feature matrix")
     e.add_argument("--index", required=True)

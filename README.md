@@ -17,9 +17,26 @@ here is reported under three protocols, side by side:
 | **NSC** | other compounds only | generalisation to unseen compounds |
 | **NSCB** | other compounds from other batches | the above, with batch effects removed as a shortcut |
 
-> **Status: skeleton (v0.1).** Data loading, leakage-free splits, batch correction and
-> the evaluation protocol are implemented and tested on synthetic data. Nothing has been
-> run on real BBBC021 images yet; see [docs/plan.md](docs/plan.md) for the roadmap.
+> **Status (v0.2): data and classical baseline done.** The dataset is downloaded and checked,
+> and a hand-made feature baseline is evaluated on a first subset (one field per well).
+> Deep features are next; see [docs/plan.md](docs/plan.md).
+
+![One field per mechanism of action](docs/figures/moa_examples.png)
+
+## First results: classical baseline
+
+Hand-made features (intensity, texture, nucleus count and size, channel correlation;
+39 per field), one field per well, 103 labelled treatments, 12 MoA classes (chance ≈ 8%):
+
+| Normalisation | Leaky | NSC | NSCB |
+|---|---|---|---|
+| none | 33.0% | 25.2% | 23.8% |
+| DMSO-control z-score | 71.8% | **30.1%** | **27.7%** |
+| TVN | 81.6% | 26.2% | 22.8% |
+
+The gap is the point: matched against other doses of the same compound, the baseline looks
+like 72-82% accurate; asked to recognise the mechanism of a compound it has never seen, it
+gets about 30%. Deep features have to close that gap, under NSC and NSCB, to count.
 
 ## Approach
 
@@ -43,7 +60,7 @@ here is reported under three protocols, side by side:
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q            # 20 tests, no data needed
+pytest -q            # 24 tests, no data needed
 cellmoa demo         # the evaluation protocol on synthetic features
 ```
 
@@ -57,14 +74,17 @@ real MoA signal plus compound and batch shortcuts:
 
 These numbers come from synthetic data and say nothing about BBBC021 itself.
 
-### With the real data (next step)
+### With the real data
 
 ```bash
-python scripts/download_bbbc021.py --metadata-only
-cellmoa index --images data/raw/BBBC021_v1_image.csv --moa data/raw/BBBC021_v1_moa.csv
-python scripts/download_bbbc021.py --plates 2        # a first small slice of images
-pip install -e ".[dl]"                               # torch, torchvision, timm
+python scripts/download_bbbc021.py --subset          # labelled fields, 1 per well (~3 GB)
+cellmoa features --index data/raw/index_subset.csv --root data/raw --out data/classic.npy
+cellmoa evaluate --index data/raw/index_subset.csv --features data/classic.npy --normalization controls
+pip install -e ".[viz]" && python scripts/plot_examples.py --index data/raw/index_subset.csv --root data/raw
 ```
+
+`--subset` reads only the needed TIFFs out of the remote plate archives with HTTP range
+requests instead of downloading all 45 GB.
 
 ## Repository layout
 
@@ -73,11 +93,14 @@ pip install -e ".[dl]"                               # torch, torchvision, timm
 | `src/cellmoa/metadata.py` | reads the BBBC021 CSVs, checks their columns, builds the image index |
 | `src/cellmoa/splits.py` | random (leaky), leave-one-compound-out (NSC) and NSCB splits, leakage check |
 | `src/cellmoa/images.py` | loads 3-channel fields, percentile normalisation, tiling, empty-tile filter |
+| `src/cellmoa/classic.py` | hand-made features: the no-deep-learning baseline |
 | `src/cellmoa/features.py` | pretrained backbone feature extractor (timm) |
+| `src/cellmoa/remotezip.py` | reads single files out of remote ZIP archives with range requests |
 | `src/cellmoa/profiles.py` | DMSO-control standardisation, TVN, treatment profiles |
 | `src/cellmoa/evaluate.py` | nearest-neighbour MoA accuracy under Leaky / NSC / NSCB |
 | `src/cellmoa/synthetic.py` | synthetic features for tests and the demo |
-| `scripts/download_bbbc021.py` | downloads metadata and image archives |
+| `scripts/download_bbbc021.py` | downloads metadata, a subset of fields, or whole archives |
+| `scripts/plot_examples.py` | figure with one example field per MoA |
 | `docs/` | roadmap, evaluation protocol, dataset notes, biology primer |
 
 ## Data and credit

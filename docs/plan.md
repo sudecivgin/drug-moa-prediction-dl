@@ -4,19 +4,19 @@ Each phase ends with something that can be shown: a number in the results table,
 or a demo. Phases 0-2 are the minimum for a credible project; 3-6 make it stand out.
 
 ## Phase 0: Data in hand
-- [ ] Download the metadata (`scripts/download_bbbc021.py --metadata-only`).
-- [ ] Check file names and CSV columns against the dataset page (see `docs/dataset.md`).
+- [x] Download the metadata (`scripts/download_bbbc021.py --metadata-only`).
+- [x] Check file names and CSV columns against the dataset page (see `docs/dataset.md`).
       If `cellmoa index` raises `SchemaError`, fix the column map in `metadata.py`.
-- [ ] Build the index; record in `docs/dataset.md`: number of images, labelled
+- [x] Build the index; record in `docs/dataset.md`: number of images, labelled
       compound-doses, MoA classes, compounds per class, batches.
-- [ ] Download 2 plates, open a few fields, save a figure with the three channels
+- [x] Download a subset (1 field per well), open a few fields, save a figure with the three channels
       side by side for one compound per MoA (`docs/figures/`).
 
 ## Phase 1: Classical baseline (no deep learning)
-- [ ] Simple hand-made features per field: channel intensity statistics, texture,
+- [x] Simple hand-made features per field: channel intensity statistics, texture,
       nuclei count (threshold on DAPI).
-- [ ] `cellmoa evaluate` under Leaky / NSC / NSCB, with and without control normalisation.
-- [ ] First row in the results table.
+- [x] `cellmoa evaluate` under Leaky / NSC / NSCB, with and without control normalisation.
+- [x] First row in the results table.
 
 ## Phase 2: Pretrained CNN features (transfer learning)
 - [ ] Tile each field (`images.informative_tiles`), embed with an ImageNet ResNet-50
@@ -46,11 +46,15 @@ or a demo. Phases 0-2 are the minimum for a credible project; 3-6 make it stand 
 - [ ] Optional, mobile angle: export the encoder to Core ML / ONNX and time it on a phone.
 - [ ] Short report (4-6 pages): question, data, protocol, results table, failure cases.
 
-## Results table (to be filled)
+## Results table
+
+Subset: one field per well, 103 treatments, 12 MoA classes (chance ≈ 8%).
 
 | Features | Normalisation | Leaky | NSC | NSCB |
 |---|---|---|---|---|
-| hand-made | controls | | | |
+| hand-made (39) | none | 33.0% | 25.2% | 23.8% |
+| hand-made (39) | controls | 71.8% | 30.1% | 27.7% |
+| hand-made (39) | TVN | 81.6% | 26.2% | 22.8% |
 | ResNet-50 ImageNet | controls | | | |
 | ResNet-50 ImageNet | TVN | | | |
 | fine-tuned | TVN | | | |
