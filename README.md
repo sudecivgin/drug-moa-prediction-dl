@@ -23,6 +23,8 @@ here is reported under three protocols, side by side:
 
 ![One field per mechanism of action](docs/figures/moa_examples.png)
 
+<sub>One field per mechanism of action at its highest dose, DMSO = untreated. Blue: DNA, green: tubulin, red: actin.</sub>
+
 ## First results: classical baseline
 
 Hand-made features (intensity, texture, nucleus count and size, channel correlation;
