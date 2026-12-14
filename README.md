@@ -88,23 +88,6 @@ pip install -e ".[viz]" && python scripts/plot_examples.py --index data/raw/inde
 `--subset` reads only the needed TIFFs out of the remote plate archives with HTTP range
 requests instead of downloading all 45 GB.
 
-## Repository layout
-
-| Path | Contents |
-|---|---|
-| `src/cellmoa/metadata.py` | reads the BBBC021 CSVs, checks their columns, builds the image index |
-| `src/cellmoa/splits.py` | random (leaky), leave-one-compound-out (NSC) and NSCB splits, leakage check |
-| `src/cellmoa/images.py` | loads 3-channel fields, percentile normalisation, tiling, empty-tile filter |
-| `src/cellmoa/classic.py` | hand-made features: the no-deep-learning baseline |
-| `src/cellmoa/features.py` | pretrained backbone feature extractor (timm) |
-| `src/cellmoa/remotezip.py` | reads single files out of remote ZIP archives with range requests |
-| `src/cellmoa/profiles.py` | DMSO-control standardisation, TVN, treatment profiles |
-| `src/cellmoa/evaluate.py` | nearest-neighbour MoA accuracy under Leaky / NSC / NSCB |
-| `src/cellmoa/synthetic.py` | synthetic features for tests and the demo |
-| `scripts/download_bbbc021.py` | downloads metadata, a subset of fields, or whole archives |
-| `scripts/plot_examples.py` | figure with one example field per MoA |
-| `docs/` | roadmap, evaluation protocol, dataset notes, biology primer |
-
 ## Data and credit
 
 BBBC021 is from the Broad Bioimage Benchmark Collection. Please cite the dataset as its
