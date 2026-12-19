@@ -1,6 +1,6 @@
 import numpy as np
 
-from cellmoa.images import informative_tiles, load_field, normalize, tiles
+from cellmoa.images import control_bounds, informative_tiles, load_field, normalize, tiles
 
 
 def test_normalize_clips_to_unit_range():
@@ -35,3 +35,14 @@ def test_load_field_stacks_channels(tmp_path):
         paths.append(p)
     field = load_field(paths)
     assert field.shape == (3, 8, 8) and field[2, 0, 0] == 2
+
+
+def test_plate_bounds_keep_brightness_differences():
+    rng = np.random.default_rng(1)
+    dmso = [rng.gamma(2.0, 100.0, size=(3, 64, 64)).astype(np.float32) for _ in range(4)]
+    bright = dmso[0] * 2  # a treatment that doubles every stain
+    bounds = control_bounds(dmso)
+    assert bounds.shape == (3, 2) and (bounds[:, 1] > bounds[:, 0]).all()
+    # field-level bounds stretch both fields to the same range; plate bounds do not
+    assert abs(normalize(bright).mean() - normalize(dmso[0]).mean()) < 0.01
+    assert normalize(bright, bounds=bounds).mean() > normalize(dmso[0], bounds=bounds).mean() + 0.1
