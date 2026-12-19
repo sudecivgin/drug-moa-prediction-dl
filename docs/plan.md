@@ -49,13 +49,31 @@ or a demo. Phases 0-2 are the minimum for a credible project; 3-6 make it stand 
 ## Results table
 
 Subset: one field per well, 103 treatments, 12 MoA classes (chance ≈ 8%).
+Brackets: 95% bootstrap interval over compounds.
 
-| Features | Normalisation | Leaky | NSC | NSCB |
-|---|---|---|---|---|
-| hand-made (39) | none | 33.0% | 25.2% | 23.8% |
-| hand-made (39) | controls | 71.8% | 30.1% | 27.7% |
-| hand-made (39) | TVN | 81.6% | 26.2% | 22.8% |
-| ResNet-50 ImageNet | controls | | | |
-| ResNet-50 ImageNet | TVN | | | |
-| fine-tuned | TVN | | | |
-| self-supervised | TVN | | | |
+| Features | Intensity bounds | Normalisation | Leaky | NSC | NSCB |
+|---|---|---|---|---|---|
+| hand-made (39) | per field | none | 33.0% | 25.2% | 23.8% |
+| hand-made (39) | per field | controls | 71.8% | 30.1% [19-43] | 27.7% [16-40] |
+| hand-made (39) | per field | TVN | 81.6% | 26.2% | 22.8% |
+| hand-made (39) | plate DMSO | none | 36.9% | 20.4% | 18.8% |
+| hand-made (39) | plate DMSO | controls | 77.7% | 37.9% [25-52] | 31.7% [19-47] |
+| hand-made (39) | plate DMSO | TVN | 81.6% | 26.2% | 20.8% |
+| ResNet-50 ImageNet | plate DMSO | controls | | | |
+| ResNet-50 ImageNet | plate DMSO | TVN | | | |
+| fine-tuned | plate DMSO | TVN | | | |
+| self-supervised | plate DMSO | TVN | | | |
+
+Plate vs field bounds (controls, paired bootstrap over compounds): NSC +7.8 points
+[-7.1, +25.0], NSCB +4.0 [-8.7, +20.2]. Better on average and the sounder choice, since
+per-field bounds erase treatment-induced brightness changes, but not a significant gain
+on 103 treatments. Plate bounds are the default from here on.
+
+Open points seen in these runs:
+- TVN still loses to the plain z-score under NSC/NSCB: whitening all 39 directions
+  amplifies directions in which controls barely vary. Try keeping the top-k components.
+- With plate bounds, the 99th percentile of tubulin reaches the upper clip in 403 of 852
+  fields (actin: 272). Bright treated fields are saturated; a higher upper bound or no
+  upper clip may keep more signal.
+- NSC per MoA: Eg5 inhibitors, protein degradation and protein synthesis are at 0%,
+  i.e. those treatments are matched by compound, not by mechanism.

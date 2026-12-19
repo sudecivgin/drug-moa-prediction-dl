@@ -20,6 +20,15 @@ parameters, so it measures the quality of the features rather than of a classifi
 A query whose MoA has no valid reference left is skipped and counted in `skipped`;
 it could never be answered correctly.
 
+## Uncertainty
+Each accuracy comes with a 95% bootstrap interval (`Result.bootstrap_ci`). The bootstrap
+resamples **compounds**, not queries, because the doses of one compound are not
+independent: they tend to be right or wrong together. Two feature sets are compared with
+`evaluate.paired_difference`, which resamples the same compounds for both and reports
+the difference, its interval and the share of resamples in which the new one is not
+ahead. Because the 12 classes are unbalanced, the balanced accuracy (mean per-MoA
+accuracy) is reported too; `cellmoa evaluate --per-moa` prints the per-MoA table.
+
 ## Why the three numbers
 Doses of one compound look alike for reasons unrelated to MoA, and compounds of one MoA
 were often imaged in the same weeks. Leaky evaluation rewards both shortcuts.

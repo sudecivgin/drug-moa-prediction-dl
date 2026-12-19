@@ -28,17 +28,23 @@ here is reported under three protocols, side by side:
 ## First results: classical baseline
 
 Hand-made features (intensity, texture, nucleus count and size, channel correlation;
-39 per field), one field per well, 103 labelled treatments, 12 MoA classes (chance ≈ 8%):
+39 per field), one field per well, 103 labelled treatments, 12 MoA classes (chance ≈ 8%).
+Intensities are clipped with bounds from each plate's DMSO fields (`--intensity plate`).
+Brackets: 95% bootstrap interval over compounds.
 
 | Normalisation | Leaky | NSC | NSCB |
 |---|---|---|---|
-| none | 33.0% | 25.2% | 23.8% |
-| DMSO-control z-score | 71.8% | **30.1%** | **27.7%** |
-| TVN | 81.6% | 26.2% | 22.8% |
+| none | 36.9% | 20.4% | 18.8% |
+| DMSO-control z-score | 77.7% [67-87] | **37.9%** [25-52] | **31.7%** [19-47] |
+| TVN | 81.6% | 26.2% | 20.8% |
 
 The gap is the point: matched against other doses of the same compound, the baseline looks
-like 72-82% accurate; asked to recognise the mechanism of a compound it has never seen, it
-gets about 30%. Deep features have to close that gap, under NSC and NSCB, to count.
+like 78-82% accurate; asked to recognise the mechanism of a compound it has never seen, it
+gets about 38%. Deep features have to close that gap, under NSC and NSCB, to count.
+
+The intervals are wide: with about 100 queries from 38 compounds, differences of a few
+points are noise. Compare two feature sets with `evaluate.paired_difference`, which
+resamples the same compounds for both (see [docs/evaluation_protocol.md](docs/evaluation_protocol.md)).
 
 ## Approach
 
@@ -62,7 +68,7 @@ gets about 30%. Deep features have to close that gap, under NSC and NSCB, to cou
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q            # 24 tests, no data needed
+pytest -q            # 29 tests, no data needed
 cellmoa demo         # the evaluation protocol on synthetic features
 ```
 
@@ -81,7 +87,7 @@ These numbers come from synthetic data and say nothing about BBBC021 itself.
 ```bash
 python scripts/download_bbbc021.py --subset          # labelled fields, 1 per well (~3 GB)
 cellmoa features --index data/raw/index_subset.csv --root data/raw --out data/classic.npy
-cellmoa evaluate --index data/raw/index_subset.csv --features data/classic.npy --normalization controls
+cellmoa evaluate --index data/raw/index_subset.csv --features data/classic.npy --normalization controls --per-moa
 pip install -e ".[viz]" && python scripts/plot_examples.py --index data/raw/index_subset.csv --root data/raw
 ```
 

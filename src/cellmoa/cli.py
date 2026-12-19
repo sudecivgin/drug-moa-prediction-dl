@@ -51,18 +51,45 @@ def cmd_evaluate(args) -> None:
     if len(X) != len(index):
         sys.exit(f"features have {len(X)} rows but the index has {len(index)}")
     results = run_protocols(index, X, args.normalization)
-    text = ev.report(results)
+    text = ev.report(results, per_moa=args.per_moa)
     print(text)
     if args.out:
         Path(args.out).write_text(f"normalization: {args.normalization}\n\n{text}\n")
 
 
 def _classic_one(args):
-    paths, = args
+    paths, bounds = args
     from .classic import field_features
     from .images import load_field, normalize
 
-    return field_features(normalize(load_field(paths)))
+    return field_features(normalize(load_field(paths), bounds=bounds))
+
+
+def _percentiles_one(paths):
+    from .images import channel_percentiles, load_field
+
+    return channel_percentiles(load_field(paths))
+
+
+def plate_bounds(index: pd.DataFrame, paths: list, pool) -> dict:
+    """Clipping bounds per plate from its DMSO fields (median of their percentiles).
+
+    A plate without control fields gets the median over all other plates.
+    """
+    ctrl = np.flatnonzero(index["is_control"].to_numpy())
+    if len(ctrl) == 0:
+        sys.exit("--intensity plate needs DMSO control fields in the index; use --intensity field")
+    pct = list(pool.map(_percentiles_one, [paths[i] for i in ctrl], chunksize=4))
+    plates = index["plate"].to_numpy()
+    by_plate: dict = {}
+    for i, p in zip(ctrl, pct):
+        by_plate.setdefault(plates[i], []).append(p)
+    bounds = {k: np.median(np.stack(v), axis=0) for k, v in by_plate.items()}
+    fallback = np.median(np.stack(list(bounds.values())), axis=0)
+    missing = sorted(set(plates) - set(bounds))
+    if missing:
+        print(f"{len(missing)} plates without controls use the median bounds of the others: {missing}")
+    return {p: bounds.get(p, fallback) for p in set(plates)}
 
 
 def cmd_features(args) -> None:
@@ -72,19 +99,24 @@ def cmd_features(args) -> None:
     from .metadata import image_paths
 
     index = pd.read_csv(args.index)
-    jobs = [(image_paths(r, args.root),) for _, r in index.iterrows()]
-    missing = [p for (ps,) in jobs for p in ps if not p.exists()]
+    paths = [image_paths(r, args.root) for _, r in index.iterrows()]
+    missing = [p for ps in paths for p in ps if not p.exists()]
     if missing:
         sys.exit(f"{len(missing)} image files missing, e.g. {missing[0]}")
     if args.method != "classic":
         sys.exit("only --method classic is implemented so far")
     with ProcessPoolExecutor(args.workers) as pool:
+        if args.intensity == "plate":
+            bounds = plate_bounds(index, paths, pool)
+            jobs = [(ps, bounds[plate]) for ps, plate in zip(paths, index["plate"])]
+        else:
+            jobs = [(ps, None) for ps in paths]
         rows = list(pool.map(_classic_one, jobs, chunksize=8))
     names = list(rows[0])
     X = np.array([[r[n] for n in names] for r in rows], dtype=np.float32)
     np.save(args.out, X)
     Path(args.out).with_suffix(".columns.txt").write_text("\n".join(names) + "\n")
-    print(f"{X.shape[0]} fields x {X.shape[1]} features -> {args.out}")
+    print(f"{X.shape[0]} fields x {X.shape[1]} features ({args.intensity} intensity bounds) -> {args.out}")
 
 
 def _has_tabulate() -> bool:
@@ -113,6 +145,8 @@ def main(argv: list[str] | None = None) -> None:
     f.add_argument("--index", required=True)
     f.add_argument("--root", required=True, help="folder that holds the WeekN/ image folders")
     f.add_argument("--method", default="classic", choices=["classic"])
+    f.add_argument("--intensity", choices=["plate", "field"], default="plate",
+                   help="clipping bounds from the plate's DMSO fields (default) or from each field itself")
     f.add_argument("--out", required=True, help="output .npy")
     f.add_argument("--workers", type=int, default=4)
     f.set_defaults(func=cmd_features)
@@ -121,6 +155,7 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--index", required=True)
     e.add_argument("--features", required=True, help=".npy with one row per index row")
     e.add_argument("--normalization", choices=sorted(NORMALIZERS), default="controls")
+    e.add_argument("--per-moa", action="store_true", help="also print accuracy per MoA")
     e.add_argument("--out")
     e.set_defaults(func=cmd_evaluate)
 

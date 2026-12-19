@@ -84,3 +84,52 @@ def test_aggregate_one_profile_per_treatment(data):
     prof = aggregate(index, X)
     assert len(prof.meta) == index.loc[~index["is_control"], "treatment"].nunique()
     assert prof.X.shape == (len(prof.meta), X.shape[1])
+
+
+def _result(correct_by_compound):
+    """A Result with one query per (compound, correct?) entry."""
+    from cellmoa.evaluate import Result
+
+    rows = [{"compound": c, "moa": m, "predicted": m if ok else "other"}
+            for c, m, ok in correct_by_compound]
+    pred = pd.DataFrame(rows)
+    return Result("nsc", float((pred["moa"] == pred["predicted"]).mean()), len(pred), 0, pred)
+
+
+def test_bootstrap_ci_brackets_accuracy_and_resamples_compounds():
+    rows = [(f"c{i}", f"m{i % 3}", i % 2 == 0) for i in range(30) for _ in range(3)]
+    r = _result(rows)
+    lo, hi = r.bootstrap_ci()
+    assert lo <= r.accuracy <= hi and hi - lo > 0.1
+    # every compound is all right or all wrong: resampling compounds must not shrink the
+    # interval as if the 90 queries were independent
+    q_sd = np.sqrt(r.accuracy * (1 - r.accuracy) / len(rows))
+    assert hi - lo > 1.5 * 2 * 1.96 * q_sd
+
+
+def test_balanced_accuracy_weights_every_moa_equally():
+    rows = [("a", "big", True)] * 9 + [("b", "small", False)]
+    r = _result(rows)
+    assert r.accuracy == 0.9 and r.balanced_accuracy == 0.5
+    assert r.per_moa().loc["small", "queries"] == 1
+
+
+def test_report_lists_per_moa(data):
+    from cellmoa.evaluate import report
+
+    index, X = data
+    text = report(run_protocols(index, X, "controls"), per_moa=True)
+    assert "95% CI" in text and "| MoA |" in text
+
+
+def test_paired_difference(data):
+    from cellmoa.evaluate import paired_difference
+
+    index, X = data
+    raw, norm = run_protocols(index, X, "none")[2], run_protocols(index, X, "controls")[2]
+    d = paired_difference(raw, norm)
+    assert d["difference"] == pytest.approx(norm.accuracy - raw.accuracy)
+    assert 0 < d["ci_low"] <= d["difference"] <= d["ci_high"] and d["p_not_better"] < 0.05
+    assert paired_difference(raw, raw)["difference"] == 0
+    with pytest.raises(ValueError):
+        paired_difference(raw, run_protocols(index, X, "none")[1])
