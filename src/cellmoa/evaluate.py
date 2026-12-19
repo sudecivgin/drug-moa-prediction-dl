@@ -116,3 +116,29 @@ def report(results: list[Result], per_moa: bool = False) -> str:
                      for t in tables.values()]
             lines.append(f"| {m} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
+
+
+def paired_difference(a: Result, b: Result, n_boot: int = 5000, level: float = 0.95,
+                      seed: int = 0) -> dict[str, float]:
+    """How much better ``b`` is than ``a`` on the same queries, with a bootstrap interval.
+
+    Both results must come from the same protocol on the same treatments (e.g. two
+    feature sets). Compounds are resampled jointly for both, so the interval is tighter than
+    what two separate intervals would suggest. ``p_not_better`` is the share of
+    resamples in which ``b`` is not ahead of ``a``.
+    """
+    if a.mode != b.mode:
+        raise ValueError(f"cannot compare {a.mode} with {b.mode}")
+    key = [c for c in ("compound", "concentration", "batch") if c in a.predictions and c in b.predictions]
+    m = a.predictions.merge(b.predictions, on=key, suffixes=("_a", "_b"))
+    if len(m) != len(a.predictions) or len(m) != len(b.predictions):
+        raise ValueError("the two results do not have the same queries")
+    d = (m["moa_b"] == m["predicted_b"]).astype(float) - (m["moa_a"] == m["predicted_a"]).astype(float)
+    per = d.groupby(m["compound"]).agg(["sum", "size"])
+    s, n = per["sum"].to_numpy(), per["size"].to_numpy(float)
+    idx = np.random.default_rng(seed).integers(0, len(per), size=(n_boot, len(per)))
+    boot = s[idx].sum(1) / n[idx].sum(1)
+    tail = (1 - level) / 2 * 100
+    lo, hi = np.percentile(boot, [tail, 100 - tail])
+    return {"difference": float(s.sum() / n.sum()), "ci_low": float(lo), "ci_high": float(hi),
+            "p_not_better": float((boot <= 0).mean())}

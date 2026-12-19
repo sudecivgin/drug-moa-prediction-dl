@@ -120,3 +120,16 @@ def test_report_lists_per_moa(data):
     index, X = data
     text = report(run_protocols(index, X, "controls"), per_moa=True)
     assert "95% CI" in text and "| MoA |" in text
+
+
+def test_paired_difference(data):
+    from cellmoa.evaluate import paired_difference
+
+    index, X = data
+    raw, norm = run_protocols(index, X, "none")[2], run_protocols(index, X, "controls")[2]
+    d = paired_difference(raw, norm)
+    assert d["difference"] == pytest.approx(norm.accuracy - raw.accuracy)
+    assert 0 < d["ci_low"] <= d["difference"] <= d["ci_high"] and d["p_not_better"] < 0.05
+    assert paired_difference(raw, raw)["difference"] == 0
+    with pytest.raises(ValueError):
+        paired_difference(raw, run_protocols(index, X, "none")[1])
