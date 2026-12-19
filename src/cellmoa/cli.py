@@ -20,8 +20,12 @@ NORMALIZERS = {
 }
 
 
-def run_protocols(index: pd.DataFrame, X: np.ndarray, normalization: str) -> list[ev.Result]:
-    Xn = NORMALIZERS[normalization](index, X)
+def run_protocols(index: pd.DataFrame, X: np.ndarray, normalization: str,
+                  tvn_components: int | None = None) -> list[ev.Result]:
+    if normalization == "tvn" and tvn_components:
+        Xn = tvn(index, standardize_to_controls(index, X, by="plate"), eps=1e-3, n_components=tvn_components)
+    else:
+        Xn = NORMALIZERS[normalization](index, X)
     per_treatment = aggregate(index, Xn, by=("compound", "concentration"))
     per_batch = aggregate(index, Xn, by=("compound", "concentration", "batch"))
     return [ev.nearest_neighbor_moa(per_treatment, "leaky"),
@@ -50,7 +54,7 @@ def cmd_evaluate(args) -> None:
     X = np.load(args.features)
     if len(X) != len(index):
         sys.exit(f"features have {len(X)} rows but the index has {len(index)}")
-    results = run_protocols(index, X, args.normalization)
+    results = run_protocols(index, X, args.normalization, args.tvn_components)
     text = ev.report(results, per_moa=args.per_moa)
     print(text)
     if args.out:
@@ -92,6 +96,42 @@ def plate_bounds(index: pd.DataFrame, paths: list, pool) -> dict:
     return {p: bounds.get(p, fallback) for p in set(plates)}
 
 
+def _load_normalized(job):
+    paths, bounds = job
+    from .images import load_field, normalize
+
+    return normalize(load_field(paths), bounds=bounds)
+
+
+def _deep_features(jobs: list, args) -> tuple[np.ndarray, list[str]]:
+    """Embed every field with a pretrained CNN; fields are loaded in background threads."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from .features import PretrainedExtractor, field_embedding
+
+    ext = PretrainedExtractor(args.method, weights=args.weights, batch_size=args.batch_size)
+    print(f"{args.method} on {ext.device}, {ext.num_features} features per tile")
+    X = np.empty((len(jobs), ext.num_features), np.float32)
+    n_tiles, start = 0, time.time()
+    with ThreadPoolExecutor(2) as loader:
+        # Executor.map would submit every job at once and keep all loaded fields
+        # (about 16 MB each) in memory; keep only a few fields in flight instead.
+        ahead = 4
+        pending = [loader.submit(_load_normalized, j) for j in jobs[:ahead]]
+        for i in range(len(jobs)):
+            img = pending.pop(0).result()
+            if i + ahead < len(jobs):
+                pending.append(loader.submit(_load_normalized, jobs[i + ahead]))
+            X[i], k = field_embedding(img, ext, size=args.tile_size)
+            n_tiles += k
+            if (i + 1) % 50 == 0 or i + 1 == len(jobs):
+                rate = (time.time() - start) / (i + 1)
+                print(f"  {i + 1}/{len(jobs)} fields, {n_tiles / (i + 1):.1f} tiles per field, "
+                      f"{rate:.2f} s per field, about {rate * (len(jobs) - i - 1) / 60:.0f} min left", flush=True)
+    return X, [f"{args.method}_{j}" for j in range(X.shape[1])]
+
+
 def cmd_features(args) -> None:
     """Extract one feature row per index row and save them as .npy (+ column names)."""
     from concurrent.futures import ProcessPoolExecutor
@@ -103,17 +143,19 @@ def cmd_features(args) -> None:
     missing = [p for ps in paths for p in ps if not p.exists()]
     if missing:
         sys.exit(f"{len(missing)} image files missing, e.g. {missing[0]}")
-    if args.method != "classic":
-        sys.exit("only --method classic is implemented so far")
     with ProcessPoolExecutor(args.workers) as pool:
         if args.intensity == "plate":
             bounds = plate_bounds(index, paths, pool)
             jobs = [(ps, bounds[plate]) for ps, plate in zip(paths, index["plate"])]
         else:
             jobs = [(ps, None) for ps in paths]
-        rows = list(pool.map(_classic_one, jobs, chunksize=8))
-    names = list(rows[0])
-    X = np.array([[r[n] for n in names] for r in rows], dtype=np.float32)
+        if args.method == "classic":
+            rows = list(pool.map(_classic_one, jobs, chunksize=8))
+    if args.method == "classic":
+        names = list(rows[0])
+        X = np.array([[r[n] for n in names] for r in rows], dtype=np.float32)
+    else:
+        X, names = _deep_features(jobs, args)
     np.save(args.out, X)
     Path(args.out).with_suffix(".columns.txt").write_text("\n".join(names) + "\n")
     print(f"{X.shape[0]} fields x {X.shape[1]} features ({args.intensity} intensity bounds) -> {args.out}")
@@ -144,7 +186,11 @@ def main(argv: list[str] | None = None) -> None:
     f = sub.add_parser("features", help="extract per-field features for an index")
     f.add_argument("--index", required=True)
     f.add_argument("--root", required=True, help="folder that holds the WeekN/ image folders")
-    f.add_argument("--method", default="classic", choices=["classic"])
+    f.add_argument("--method", default="classic",
+                   help="'classic' (hand-made features) or a timm model name, e.g. resnet50")
+    f.add_argument("--weights", help="local checkpoint for the timm model, instead of downloading it")
+    f.add_argument("--tile-size", type=int, default=224)
+    f.add_argument("--batch-size", type=int, default=32)
     f.add_argument("--intensity", choices=["plate", "field"], default="plate",
                    help="clipping bounds from the plate's DMSO fields (default) or from each field itself")
     f.add_argument("--out", required=True, help="output .npy")
@@ -155,6 +201,7 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--index", required=True)
     e.add_argument("--features", required=True, help=".npy with one row per index row")
     e.add_argument("--normalization", choices=sorted(NORMALIZERS), default="controls")
+    e.add_argument("--tvn-components", type=int, help="with --normalization tvn: keep the top k control PCs")
     e.add_argument("--per-moa", action="store_true", help="also print accuracy per MoA")
     e.add_argument("--out")
     e.set_defaults(func=cmd_evaluate)

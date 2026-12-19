@@ -133,3 +133,13 @@ def test_paired_difference(data):
     assert paired_difference(raw, raw)["difference"] == 0
     with pytest.raises(ValueError):
         paired_difference(raw, run_protocols(index, X, "none")[1])
+
+
+def test_tvn_rank_deficient_controls_stay_finite():
+    rng = np.random.default_rng(3)
+    index = pd.DataFrame({"is_control": [True] * 20 + [False] * 5})
+    X = rng.normal(size=(25, 100))  # more features than controls
+    Z = tvn(index, X)
+    assert Z.shape == (25, 19) and np.isfinite(Z).all()
+    assert np.abs(Z).max() < 100  # no direction blown up by 1/sqrt(eps)
+    assert tvn(index, X, n_components=5).shape == (25, 5)

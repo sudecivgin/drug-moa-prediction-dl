@@ -42,17 +42,27 @@ def standardize_to_controls(index: pd.DataFrame, X: np.ndarray, by: str = "plate
     return out
 
 
-def tvn(index: pd.DataFrame, X: np.ndarray, eps: float = 1e-6) -> np.ndarray:
+def tvn(index: pd.DataFrame, X: np.ndarray, eps: float = 1e-6, n_components: int | None = None) -> np.ndarray:
     """Typical variation normalisation: whiten features with PCA fitted on controls.
 
     Directions in which control cells vary a lot (nuisance variation) are scaled down,
     rare directions scaled up. Follows the idea of Ando et al. (2017).
+
+    ``n_components`` keeps only the top principal components of the controls. With more
+    features than control fields (e.g. 2048 CNN features, a few hundred DMSO fields) the
+    control covariance is rank-deficient, and whitening every direction would multiply
+    directions in which the controls do not vary at all by about ``1/sqrt(eps)``.
+    The default keeps ``min(n_features, n_controls - 1)`` components.
     """
     X = np.asarray(X, dtype=np.float64)
     C = X[index["is_control"].to_numpy()]
+    if len(C) < 2:
+        raise ValueError("tvn needs at least two control rows")
     mu = C.mean(0)
     cov = np.cov(C - mu, rowvar=False)
-    vals, vecs = np.linalg.eigh(cov)
+    vals, vecs = np.linalg.eigh(cov)           # ascending
+    k = n_components or min(X.shape[1], len(C) - 1)
+    vals, vecs = vals[::-1][:k], vecs[:, ::-1][:, :k]
     W = vecs / np.sqrt(np.maximum(vals, 0) + eps)
     return (X - mu) @ W
 
