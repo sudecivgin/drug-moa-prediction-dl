@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cellmoa"
-version = "0.1.0"
+version = "0.3.0"
 description = "Predicting a compound's mechanism of action from cell microscopy images (BBBC021), with leakage-aware evaluation."
 readme = "README.md"
 license = { text = "MIT" }

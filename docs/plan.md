@@ -19,10 +19,11 @@ or a demo. Phases 0-2 are the minimum for a credible project; 3-6 make it stand 
 - [x] First row in the results table.
 
 ## Phase 2: Pretrained CNN features (transfer learning)
-- [ ] Tile each field (`images.informative_tiles`), embed with an ImageNet ResNet-50
+- [x] Tile each field (`images.informative_tiles`), embed with an ImageNet ResNet-50
       (`features.PretrainedExtractor`), average tiles per field.
-- [ ] Evaluate as above. Compare to phase 1.
-- [ ] Ablation: no normalisation / control z-score / TVN.
+- [x] Evaluate as above. Compare to phase 1.
+- [x] Ablation: no normalisation / control z-score / TVN; random-weight ResNet-50 control.
+- [ ] All four fields per well (`download_bbbc021.py --subset --sites-per-well 4`).
 
 ## Phase 3: Fine-tuning
 - [ ] Train a classifier on MoA labels **inside leave-one-compound-out folds**
@@ -49,31 +50,54 @@ or a demo. Phases 0-2 are the minimum for a credible project; 3-6 make it stand 
 ## Results table
 
 Subset: one field per well, 103 treatments, 12 MoA classes (chance ≈ 8%).
+Intensity bounds from each plate's DMSO fields. "controls": centred on the plate's DMSO
+fields, scaled by the pooled control standard deviation. "TVN": controls, then whitening
+with the control PCs that explain 95% of the control variance.
 Brackets: 95% bootstrap interval over compounds.
 
-| Features | Intensity bounds | Normalisation | Leaky | NSC | NSCB |
-|---|---|---|---|---|---|
-| hand-made (39) | per field | none | 33.0% | 25.2% | 23.8% |
-| hand-made (39) | per field | controls | 71.8% | 30.1% [19-43] | 27.7% [16-40] |
-| hand-made (39) | per field | TVN | 81.6% | 26.2% | 22.8% |
-| hand-made (39) | plate DMSO | none | 36.9% | 20.4% | 18.8% |
-| hand-made (39) | plate DMSO | controls | 77.7% | 37.9% [25-52] | 31.7% [19-47] |
-| hand-made (39) | plate DMSO | TVN | 81.6% | 26.2% | 20.8% |
-| ResNet-50 ImageNet | plate DMSO | controls | | | |
-| ResNet-50 ImageNet | plate DMSO | TVN | | | |
-| fine-tuned | plate DMSO | TVN | | | |
-| self-supervised | plate DMSO | TVN | | | |
+| Features | Normalisation | Leaky | NSC | NSCB |
+|---|---|---|---|---|
+| hand-made (39) | none | 36.9% | 20.4% | 18.8% |
+| hand-made (39) | controls | 72.8% | 53.4% [37-69] | 37.6% [24-52] |
+| hand-made (39) | TVN | 72.8% | 55.3% [41-69] | 37.6% [23-53] |
+| ResNet-50 random weights | none | 60.2% | 47.6% | 35.6% |
+| ResNet-50 random weights | TVN | 71.8% | 50.5% [37-63] | 33.7% [19-48] |
+| ResNet-50 ImageNet | none | 85.4% | 73.8% [63-83] | 64.4% [50-78] |
+| ResNet-50 ImageNet | controls | 82.5% | 69.9% [58-80] | 50.5% [35-66] |
+| ResNet-50 ImageNet | TVN | 78.6% | 72.8% [61-82] | 64.4% [51-76] |
+| fine-tuned | TVN | | | |
+| self-supervised | TVN | | | |
 
-Plate vs field bounds (controls, paired bootstrap over compounds): NSC +7.8 points
-[-7.1, +25.0], NSCB +4.0 [-8.7, +20.2]. Better on average and the sounder choice, since
-per-field bounds erase treatment-induced brightness changes, but not a significant gain
-on 103 treatments. Plate bounds are the default from here on.
+Paired differences (bootstrap over compounds, NSC / NSCB, points):
 
-Open points seen in these runs:
-- TVN still loses to the plain z-score under NSC/NSCB: whitening all 39 directions
-  amplifies directions in which controls barely vary. Try keeping the top-k components.
+| Comparison | NSC | NSCB |
+|---|---|---|
+| hand-made → ResNet-50 ImageNet (TVN) | +17.5 [+3.1, +32.3] | +26.7 [+10.9, +42.5] |
+| ResNet-50 random → ImageNet (TVN) | +22.3 [+8.8, +35.9] | +30.7 [+15.5, +46.9] |
+| hand-made controls, per-plate sd → pooled sd | +15.5 [+0.0, +31.8] | +5.9 [-2.1, +14.4] |
+| ResNet-50 ImageNet, none → TVN | -1.0 [-11.6, +9.7] | +0.0 [-13.9, +13.0] |
+
+### History of the normalisation
+- v0.2 clipped each field with its own percentiles and z-scored against each plate's own
+  controls: hand-made NSC 30.1%, NSCB 27.7%.
+- Plate-DMSO clipping bounds: NSC 37.9%, NSCB 31.7% (not significant on its own).
+- Scaling by each plate's control sd broke on CNN features: with 4 controls per plate,
+  some of the 2048 sds are near zero and values reached 65,000 (NSC 7.8%, chance level).
+  Scaling by the pooled control sd fixes it, and also helps the hand-made features
+  (NSC 37.9% → 53.4%). Old behaviour: `standardize_to_controls(..., scale="group")`.
+- TVN whitening every direction amplified directions where controls barely vary; with
+  2048 features it is also rank-deficient. TVN now keeps the PCs explaining 95% of the
+  control variance (9 of 39 hand-made, 132 of 2048 CNN features). The 95% rule was set
+  before comparing; a sweep over k (32: 70.9%, 64: 75.7%, 128: 73.8%, 200: 45.6% NSC)
+  shows the result is not sensitive to it unless nearly every direction is kept.
+
+### Open points
+- Normalisation does not help ImageNet features here (none vs TVN: no difference). With
+  only 4 DMSO fields per plate the corrections are estimated from few controls; more
+  controls (`--controls-per-plate`) and all 4 sites per well may change that.
+- Weak MoAs with ResNet-50 under NSC: DNA damage 22%, protein degradation 29%, actin
+  disruptors 40%. Fine-tuning (phase 3) should target these.
 - With plate bounds, the 99th percentile of tubulin reaches the upper clip in 403 of 852
-  fields (actin: 272). Bright treated fields are saturated; a higher upper bound or no
-  upper clip may keep more signal.
-- NSC per MoA: Eg5 inhibitors, protein degradation and protein synthesis are at 0%,
-  i.e. those treatments are matched by compound, not by mechanism.
+  fields (actin: 272). A higher upper bound may keep more signal.
+- Published results on the full dataset with all fields are higher (about 90% NSC for
+  ImageNet CNN features); this subset uses one field per well and few controls.
