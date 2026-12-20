@@ -17,34 +17,46 @@ here is reported under three protocols, side by side:
 | **NSC** | other compounds only | generalisation to unseen compounds |
 | **NSCB** | other compounds from other batches | the above, with batch effects removed as a shortcut |
 
-> **Status (v0.2): data and classical baseline done.** The dataset is downloaded and checked,
-> and a hand-made feature baseline is evaluated on a first subset (one field per well).
-> Deep features are next; see [docs/plan.md](docs/plan.md).
+> **Status (v0.4): pretrained CNN features on the full labelled set.** ImageNet ResNet-50
+> features reach 90% NSC and 73% NSCB on all 3,848 labelled and DMSO fields, against 68% / 52%
+> for hand-made features. NSC is at the level of published ImageNet-feature results; NSCB
+> is still about 20 points behind the best reported. See [docs/plan.md](docs/plan.md).
 
 ![One field per mechanism of action](docs/figures/moa_examples.png)
 
 <sub>One field per mechanism of action at its highest dose, DMSO = untreated. Blue: DNA, green: tubulin, red: actin.</sub>
 
-## First results: classical baseline
+## Results
 
-Hand-made features (intensity, texture, nucleus count and size, channel correlation;
-39 per field), one field per well, 103 labelled treatments, 12 MoA classes (chance ≈ 8%).
-Intensities are clipped with bounds from each plate's DMSO fields (`--intensity plate`).
+All 4 fields per well, all 24 DMSO fields per plate (3,848 fields), 103 labelled treatments,
+12 MoA classes (chance ≈ 8%). Intensities clipped with bounds from each plate's DMSO
+fields, features centred on each plate's DMSO fields and scaled by the pooled control
+spread, then (CNN) whitened with TVN keeping 95% of the control variance.
 Brackets: 95% bootstrap interval over compounds.
 
-| Normalisation | Leaky | NSC | NSCB |
-|---|---|---|---|
-| none | 36.9% | 20.4% | 18.8% |
-| DMSO-control z-score | 77.7% [67-87] | **37.9%** [25-52] | **31.7%** [19-47] |
-| TVN | 81.6% | 26.2% | 20.8% |
+| Features | Normalisation | Leaky | NSC | NSCB |
+|---|---|---|---|---|
+| hand-made (39) | controls | 80.6% | 68.0% [56-80] | 51.5% [37-68] |
+| **ResNet-50, ImageNet (2048)** | TVN | 95.1% | **90.3%** [82-97] | **73.3%** [58-87] |
+| *published, for reference* | | | | |
+| Ando et al. 2017, deep metric network + TVN | | | 96% | 95% |
 
-The gap is the point: matched against other doses of the same compound, the baseline looks
-like 78-82% accurate; asked to recognise the mechanism of a compound it has never seen, it
-gets about 38%. Deep features have to close that gap, under NSC and NSCB, to count.
+- **ImageNet features beat hand-made ones** by about 22 points under both NSC and NSCB
+  (paired bootstrap, both intervals above zero). On a 1-field-per-well subset, the same
+  network with random weights is 22-31 points worse than with ImageNet weights: the gain
+  comes from pretraining, not from the architecture.
+- **More data mattered as much as the model**: going from 1 to 4 fields per well and
+  from 4 to 24 controls per plate added 17.5 points NSC to ResNet-50 [+10, +27].
+- **The NSCB gap is mostly microtubule destabilizers** (2 of 14 right). Without same-week
+  references, vincristine and demecolcine are matched to the Eg5 inhibitor AZ138: both
+  classes arrest cells in mitosis, so they look alike, and the right partner was only in
+  the same week. The gap is not a protocol difference: one profile per treatment, as in
+  the literature, gives the same NSCB (72.8%).
+- **The leaky number misleads**: hand-made features look 81% accurate under Leaky.
 
-The intervals are wide: with about 100 queries from 38 compounds, differences of a few
-points are noise. Compare two feature sets with `evaluate.paired_difference`, which
-resamples the same compounds for both (see [docs/evaluation_protocol.md](docs/evaluation_protocol.md)).
+With about 100 queries from 38 compounds the intervals are wide; compare two feature sets
+with `evaluate.paired_difference`, which resamples the same compounds for both. Full
+tables, ablations and history in [docs/plan.md](docs/plan.md).
 
 ## Approach
 
@@ -68,7 +80,7 @@ resamples the same compounds for both (see [docs/evaluation_protocol.md](docs/ev
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q            # 29 tests, no data needed
+pytest -q            # 35 tests, no data needed
 cellmoa demo         # the evaluation protocol on synthetic features
 ```
 
@@ -78,7 +90,7 @@ real MoA signal plus compound and batch shortcuts:
 | normalization | Leaky | NSC | NSCB |
 |---|---|---|---|
 | none | 100.0% | 77.8% | 34.7% |
-| DMSO-control z-score | 100.0% | 83.3% | 79.2% |
+| DMSO-control normalisation | 100.0% | 83.3% | 84.7% |
 
 These numbers come from synthetic data and say nothing about BBBC021 itself.
 
@@ -86,9 +98,28 @@ These numbers come from synthetic data and say nothing about BBBC021 itself.
 
 ```bash
 python scripts/download_bbbc021.py --subset          # labelled fields, 1 per well (~3 GB)
+# or everything labelled plus every DMSO field (~29 GB), as in the results above:
+python scripts/download_bbbc021.py --subset --sites-per-well 4 --controls-per-plate 24
 cellmoa features --index data/raw/index_subset.csv --root data/raw --out data/classic.npy
-cellmoa evaluate --index data/raw/index_subset.csv --features data/classic.npy --normalization controls --per-moa
+cellmoa evaluate --index data/raw/index_subset.csv --features data/classic.npy --normalization tvn --per-moa
 pip install -e ".[viz]" && python scripts/plot_examples.py --index data/raw/index_subset.csv --root data/raw
+```
+
+ResNet-50 features (`pip install -e ".[dl]"`; on 4 CPU cores about 15 minutes for the 1-field subset, 35 for everything):
+
+```bash
+cellmoa features --index data/raw/index_subset.csv --root data/raw --method resnet50 --out data/resnet50.npy
+cellmoa evaluate --index data/raw/index_subset.csv --features data/resnet50.npy --normalization tvn --per-moa
+```
+
+timm downloads the weights from the Hugging Face hub. Where that is blocked, take the same
+weights (`resnet50.a1_in1k`) from the pytorch-image-models GitHub releases and convert them
+once; the script checks the file's hash before loading it:
+
+```bash
+curl -LO https://github.com/huggingface/pytorch-image-models/releases/download/v0.1-rsb-weights/resnet50_a1_0-14fe96d1.pth
+python scripts/convert_checkpoint.py resnet50_a1_0-14fe96d1.pth
+cellmoa features ... --method resnet50 --weights resnet50_a1_0-14fe96d1.safetensors
 ```
 
 `--subset` reads only the needed TIFFs out of the remote plate archives with HTTP range

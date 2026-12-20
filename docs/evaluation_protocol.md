@@ -20,6 +20,14 @@ parameters, so it measures the quality of the features rather than of a classifi
 A query whose MoA has no valid reference left is skipped and counted in `skipped`;
 it could never be answered correctly.
 
+## Normalisation
+Fitted on DMSO controls only, so it uses no labels. Each feature is centred on the
+controls of its plate and divided by the pooled control standard deviation (the spread of
+all controls after centring). A per-plate standard deviation is not used: with 4 controls
+per plate it is too noisy, and for 2048 CNN features some estimates come out near zero.
+TVN then whitens with the control principal components that explain 95% of the control
+variance.
+
 ## Uncertainty
 Each accuracy comes with a 95% bootstrap interval (`Result.bootstrap_ci`). The bootstrap
 resamples **compounds**, not queries, because the doses of one compound are not

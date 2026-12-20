@@ -75,8 +75,9 @@ def test_tvn_whitens_controls():
     rng = np.random.default_rng(2)
     index = pd.DataFrame({"is_control": [True] * 500})
     X = rng.normal(size=(500, 3)) @ np.array([[5, 0, 0], [1, 1, 0], [0, 0, 0.1]])
-    Z = tvn(index, X)
+    Z = tvn(index, X, variance=None)
     assert np.allclose(np.cov(Z, rowvar=False), np.eye(3), atol=0.1)
+    assert tvn(index, X).shape[1] < 3  # the default drops the 0.1-scale direction
 
 
 def test_aggregate_one_profile_per_treatment(data):
@@ -133,3 +134,24 @@ def test_paired_difference(data):
     assert paired_difference(raw, raw)["difference"] == 0
     with pytest.raises(ValueError):
         paired_difference(raw, run_protocols(index, X, "none")[1])
+
+
+def test_tvn_rank_deficient_controls_stay_finite():
+    rng = np.random.default_rng(3)
+    index = pd.DataFrame({"is_control": [True] * 20 + [False] * 5})
+    X = rng.normal(size=(25, 100))  # more features than controls
+    Z = tvn(index, X, variance=None)
+    assert Z.shape == (25, 19) and np.isfinite(Z).all()
+    assert np.abs(Z).max() < 100  # no direction blown up by 1/sqrt(eps)
+    assert tvn(index, X, n_components=5).shape == (25, 5)
+
+
+def test_pooled_scale_survives_few_controls_per_plate():
+    rng = np.random.default_rng(4)
+    plates = np.repeat([f"p{i}" for i in range(10)], 14)
+    index = pd.DataFrame({"plate": plates, "is_control": np.tile([True] * 4 + [False] * 10, 10)})
+    X = rng.normal(size=(140, 500))
+    X[:, :20] = np.round(X[:, :20])  # coarse features: some plates' 4 controls are all equal
+    pooled = standardize_to_controls(index, X)
+    group = standardize_to_controls(index, X, scale="group")
+    assert np.abs(pooled).max() < 20 < np.abs(group).max()
