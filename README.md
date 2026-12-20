@@ -17,9 +17,10 @@ here is reported under three protocols, side by side:
 | **NSC** | other compounds only | generalisation to unseen compounds |
 | **NSCB** | other compounds from other batches | the above, with batch effects removed as a shortcut |
 
-> **Status (v0.3): pretrained CNN features done.** ImageNet ResNet-50 features reach 73% NSC
-> and 64% NSCB on a first subset (one field per well), against 55% / 38% for hand-made
-> features. Fine-tuning is next; see [docs/plan.md](docs/plan.md).
+> **Status (v0.4): pretrained CNN features on the full labelled set.** ImageNet ResNet-50
+> features reach 90% NSC and 73% NSCB on all 3,848 labelled and DMSO fields, against 68% / 52%
+> for hand-made features. NSC is at the level of published ImageNet-feature results; NSCB
+> is still about 20 points behind the best reported. See [docs/plan.md](docs/plan.md).
 
 ![One field per mechanism of action](docs/figures/moa_examples.png)
 
@@ -27,28 +28,35 @@ here is reported under three protocols, side by side:
 
 ## Results
 
-One field per well, 103 labelled treatments, 12 MoA classes (chance ≈ 8%). Intensities are
-clipped with bounds from each plate's DMSO fields, features are centred on each plate's
-DMSO fields and scaled by the pooled control spread, then whitened with TVN (95% of the
-control variance). Brackets: 95% bootstrap interval over compounds.
+All 4 fields per well, all 24 DMSO fields per plate (3,848 fields), 103 labelled treatments,
+12 MoA classes (chance ≈ 8%). Intensities clipped with bounds from each plate's DMSO
+fields, features centred on each plate's DMSO fields and scaled by the pooled control
+spread, then (CNN) whitened with TVN keeping 95% of the control variance.
+Brackets: 95% bootstrap interval over compounds.
 
-| Features | Leaky | NSC | NSCB |
-|---|---|---|---|
-| hand-made (39) | 72.8% | 55.3% [41-69] | 37.6% [23-53] |
-| ResNet-50, random weights (2048) | 71.8% | 50.5% [37-63] | 33.7% [19-48] |
-| **ResNet-50, ImageNet (2048)** | 78.6% | **72.8%** [61-82] | **64.4%** [51-76] |
+| Features | Normalisation | Leaky | NSC | NSCB |
+|---|---|---|---|---|
+| hand-made (39) | controls | 80.6% | 68.0% [56-80] | 51.5% [37-68] |
+| **ResNet-50, ImageNet (2048)** | TVN | 95.1% | **90.3%** [82-97] | **73.3%** [58-87] |
+| *published, for reference* | | | | |
+| Ando et al. 2017, deep metric network + TVN | | | 96% | 95% |
 
-- **ImageNet features beat hand-made ones**: +17.5 points NSC [+3, +32] and +26.7 NSCB
-  [+11, +43], paired bootstrap over compounds.
-- **It is the pretraining, not the architecture**: the same network with random weights is
-  22 points (NSC) and 31 points (NSCB) worse.
-- **The leaky number misleads**: hand-made features look nearly as good as ResNet-50 under
-  Leaky (73% vs 79%), the difference only shows when the compound must be unseen.
-- Still weak: DNA damage (22% NSC), protein degradation (29%), actin disruptors (40%).
+- **ImageNet features beat hand-made ones** by about 22 points under both NSC and NSCB
+  (paired bootstrap, both intervals above zero). On a 1-field-per-well subset, the same
+  network with random weights is 22-31 points worse than with ImageNet weights: the gain
+  comes from pretraining, not from the architecture.
+- **More data mattered as much as the model**: going from 1 to 4 fields per well and
+  from 4 to 24 controls per plate added 17.5 points NSC to ResNet-50 [+10, +27].
+- **The NSCB gap is mostly microtubule destabilizers** (2 of 14 right). Without same-week
+  references, vincristine and demecolcine are matched to the Eg5 inhibitor AZ138: both
+  classes arrest cells in mitosis, so they look alike, and the right partner was only in
+  the same week. The gap is not a protocol difference: one profile per treatment, as in
+  the literature, gives the same NSCB (72.8%).
+- **The leaky number misleads**: hand-made features look 81% accurate under Leaky.
 
 With about 100 queries from 38 compounds the intervals are wide; compare two feature sets
-with `evaluate.paired_difference`, which resamples the same compounds for both. Full table,
-ablations and history in [docs/plan.md](docs/plan.md).
+with `evaluate.paired_difference`, which resamples the same compounds for both. Full
+tables, ablations and history in [docs/plan.md](docs/plan.md).
 
 ## Approach
 
@@ -90,12 +98,14 @@ These numbers come from synthetic data and say nothing about BBBC021 itself.
 
 ```bash
 python scripts/download_bbbc021.py --subset          # labelled fields, 1 per well (~3 GB)
+# or everything labelled plus every DMSO field (~29 GB), as in the results above:
+python scripts/download_bbbc021.py --subset --sites-per-well 4 --controls-per-plate 24
 cellmoa features --index data/raw/index_subset.csv --root data/raw --out data/classic.npy
 cellmoa evaluate --index data/raw/index_subset.csv --features data/classic.npy --normalization tvn --per-moa
 pip install -e ".[viz]" && python scripts/plot_examples.py --index data/raw/index_subset.csv --root data/raw
 ```
 
-ResNet-50 features (`pip install -e ".[dl]"`; about 15 minutes on 4 CPU cores):
+ResNet-50 features (`pip install -e ".[dl]"`; on 4 CPU cores about 15 minutes for the 1-field subset, 35 for everything):
 
 ```bash
 cellmoa features --index data/raw/index_subset.csv --root data/raw --method resnet50 --out data/resnet50.npy
