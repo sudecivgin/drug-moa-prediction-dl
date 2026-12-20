@@ -20,7 +20,9 @@ here is reported under three protocols, side by side:
 > **Status (v0.4): pretrained CNN features on the full labelled set.** ImageNet ResNet-50
 > features reach 90% NSC and 73% NSCB on all 3,848 labelled and DMSO fields, against 68% / 52%
 > for hand-made features. NSC is at the level of published ImageNet-feature results; NSCB
-> is still about 20 points behind the best reported. See [docs/plan.md](docs/plan.md).
+> is still about 20 points behind the best reported. Next: crops centred on cells and one
+> embedding per stain (as in the best published method), then fine-tuning.
+> See [docs/plan.md](docs/plan.md).
 
 ![One field per mechanism of action](docs/figures/moa_examples.png)
 
@@ -61,26 +63,31 @@ tables, ablations and history in [docs/plan.md](docs/plan.md).
 ## Approach
 
 ```
-3-channel images ─► normalise & tile ─► encoder ─► per-image features
-(DNA, tubulin,                          (pretrained CNN │
- actin)                                  → fine-tuned   │
-                                         → self-supervised)
-                                                        ▼
-                     batch correction on DMSO controls (z-score / TVN)
-                                                        ▼
-                     treatment profiles (median per compound-dose)
-                                                        ▼
-                     1-nearest-neighbour MoA ─► accuracy under Leaky / NSC / NSCB
-                                                        ▼
-                     Grad-CAM: which part of the cell drove the prediction
+3 stains per field (DNA, tubulin, actin)
+        │  clip with intensity bounds from the plate's DMSO fields
+        ▼
+field features, one of:
+   ✓ hand-made (39): intensity, texture, nuclei, channel correlation, on the whole field
+   ✓ ImageNet ResNet-50 (2048): mean over the 224 px tiles that contain cells
+   … fine-tuned, self-supervised
+        ▼
+correction on DMSO controls: centre per plate, pooled scale (+ TVN for CNN features)
+        ▼
+treatment profiles (median per compound-dose)
+        ▼
+1-nearest-neighbour MoA ─► accuracy under Leaky / NSC / NSCB, with bootstrap intervals
+        ▼
+… Grad-CAM: which part of the cell drove the prediction
 ```
+
+✓ done, … planned.
 
 ## Quick start
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q            # 35 tests, no data needed
+pytest -q            # 35 tests, no data needed (the 4 CNN tests skip without the [dl] extras)
 cellmoa demo         # the evaluation protocol on synthetic features
 ```
 
@@ -97,11 +104,12 @@ These numbers come from synthetic data and say nothing about BBBC021 itself.
 ### With the real data
 
 ```bash
-python scripts/download_bbbc021.py --subset          # labelled fields, 1 per well (~3 GB)
-# or everything labelled plus every DMSO field (~29 GB), as in the results above:
+# every labelled field and every DMSO field (~29 GB), as in the results above
 python scripts/download_bbbc021.py --subset --sites-per-well 4 --controls-per-plate 24
+# or a quick start: 1 field per well, 4 DMSO fields per plate (~3 GB)
+python scripts/download_bbbc021.py --subset
 cellmoa features --index data/raw/index_subset.csv --root data/raw --out data/classic.npy
-cellmoa evaluate --index data/raw/index_subset.csv --features data/classic.npy --normalization tvn --per-moa
+cellmoa evaluate --index data/raw/index_subset.csv --features data/classic.npy --normalization controls --per-moa
 pip install -e ".[viz]" && python scripts/plot_examples.py --index data/raw/index_subset.csv --root data/raw
 ```
 
@@ -123,7 +131,9 @@ cellmoa features ... --method resnet50 --weights resnet50_a1_0-14fe96d1.safetens
 ```
 
 `--subset` reads only the needed TIFFs out of the remote plate archives with HTTP range
-requests instead of downloading all 45 GB.
+requests instead of downloading all 45 GB, and writes `data/raw/index_subset.csv` for what
+it downloaded; a later run with other options overwrites that file. Normalisation:
+`controls` for hand-made features, `tvn` for CNN features (see the results tables).
 
 ## Data and credit
 

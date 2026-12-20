@@ -58,6 +58,12 @@ Two things follow for evaluation:
   positive control. Treatment-level profiles (median per compound-dose) keep it from
   dominating.
 
-## Subset used for the first experiments
-`scripts/download_bbbc021.py --subset` (1 site per well, 4 DMSO fields per plate):
-852 fields, 632 labelled + 220 controls, about 3 GB.
+## Subsets used
+`scripts/download_bbbc021.py --subset` with:
+
+| Options | Fields | Labelled | DMSO | Size |
+|---|---|---|---|---|
+| default (1 site per well, 4 DMSO fields per plate) | 852 | 632 | 220 | about 3 GB |
+| `--sites-per-well 4 --controls-per-plate 24` (everything labelled) | 3,848 | 2,528 | 1,320 | about 29 GB |
+
+The first was used for the early experiments, the second for the current results.
