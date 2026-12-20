@@ -2,7 +2,8 @@
 
     python scripts/download_bbbc021.py --metadata-only
     python scripts/download_bbbc021.py --subset                    # labelled fields, 1 site per well (~3 GB)
-    python scripts/download_bbbc021.py --subset --sites-per-well 4 # every labelled field (~9 GB)
+    python scripts/download_bbbc021.py --subset --sites-per-well 4 --controls-per-plate 24
+                                    # every labelled field and every DMSO field (~15 GB)
     python scripts/download_bbbc021.py --plates 2                  # first 2 whole plate archives
     python scripts/download_bbbc021.py --all                       # everything (~45 GB)
 
@@ -48,10 +49,12 @@ def archive_name(plate_dir: str) -> str:
 
 
 def select_subset(index: pd.DataFrame, sites_per_well: int, controls_per_plate: int) -> pd.DataFrame:
-    """Labelled fields with site <= sites_per_well, plus a few DMSO fields per plate."""
+    """Labelled fields with site <= sites_per_well, plus up to controls_per_plate DMSO fields
+    per plate, also with site <= sites_per_well (each plate has 24 DMSO fields over 6 wells)."""
     site = index["file_DAPI"].str.extract(r"_s(\d+)_", expand=False).astype(int)
     labelled = index[~index["is_control"] & (site <= sites_per_well)]
-    ctrl = index[index["is_control"] & (site == 1)].groupby("plate").head(controls_per_plate)
+    ctrl = index[index["is_control"] & (site <= sites_per_well)].sort_values(["plate", "well", "file_DAPI"])
+    ctrl = ctrl.groupby("plate").head(controls_per_plate)
     return pd.concat([labelled, ctrl]).sort_index()
 
 
